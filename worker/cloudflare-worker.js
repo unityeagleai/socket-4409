@@ -1,60 +1,101 @@
 /**
- * SOCKET 0x4409 — Optional Cloudflare Worker Gemini Proxy + KV State Sync
- * Deploy to unityeagleai.com to keep GEMINI_API_KEY server-side.
+ * SOCKET 0x4409 — Cloudflare Workers AI Proxy (Gemma 4 26B A4B) + Optional KV State Sync
  *
  * Bindings:
- *   env.GEMINI_API_KEY (secret)
- *   env.SOCKET_STATE   (optional KV namespace for persistent state)
+ *   env.AI           (Workers AI binding -> @cf/google/gemma-4-26b-a4b-it)
+ *   env.SOCKET_STATE (optional KV namespace for persistent state)
  */
 
+const ALLOWED_ORIGIN = 'https://socket.unityeagleai.com';
+const MODEL_ID = '@cf/google/gemma-4-26b-a4b-it';
+
 const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': ALLOWED_ORIGIN,
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
+  Vary: 'Origin',
 };
+
+function isOriginAllowed(request) {
+  const origin = request.headers.get('Origin');
+  return !origin || origin === ALLOWED_ORIGIN;
+}
+
+function buildMessages(body) {
+  const messages = [];
+  if (body?.systemPrompt) {
+    messages.push({ role: 'system', content: String(body.systemPrompt) });
+  }
+
+  if (Array.isArray(body?.messages) && body.messages.length > 0) {
+    for (const m of body.messages.slice(-14)) {
+      const role = m?.role === 'assistant' || m?.role === 'model'
+        ? 'assistant'
+        : m?.role === 'system'
+          ? 'system'
+          : 'user';
+      const content = String(m?.content || '').trim();
+      if (content) messages.push({ role, content });
+    }
+  } else if (Array.isArray(body?.contents)) {
+    for (const turn of body.contents.slice(-14)) {
+      const role = turn?.role === 'model' || turn?.role === 'assistant' ? 'assistant' : 'user';
+      const text = Array.isArray(turn?.parts)
+        ? turn.parts.map((p) => String(p?.text || '')).join('\n').trim()
+        : String(turn?.content || '').trim();
+      if (text) messages.push({ role, content: text });
+    }
+  }
+
+  return messages;
+}
 
 export default {
   async fetch(request, env) {
+    if (!isOriginAllowed(request)) {
+      return json({ error: 'Origin not allowed' }, 403);
+    }
+
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
     const url = new URL(request.url);
 
-    // POST /api/chat -> Forward to Gemini 2.5 Flash/Pro
+    // POST /api/chat -> Run Gemma 4 26B A4B on Cloudflare Workers AI
     if (url.pathname === '/api/chat' && request.method === 'POST') {
-      if (!env.GEMINI_API_KEY) {
-        return json({ error: 'GEMINI_API_KEY secret not configured' }, 500);
+      if (!env.AI) {
+        return json({ error: 'Workers AI binding (AI) not configured' }, 500);
       }
 
       try {
         const body = await request.json();
-        const allowedModels = new Set(['gemini-2.5-flash', 'gemini-2.5-pro']);
-        const model = allowedModels.has(body.model) ? body.model : 'gemini-2.5-flash';
-
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
-        const upstream = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: String(body.systemPrompt || '') }] },
-            contents: Array.isArray(body.contents) ? body.contents.slice(-14) : [],
-            generationConfig: {
-              temperature: 0.85,
-              maxOutputTokens: 560,
-            },
-          }),
-        });
-
-        const data = await upstream.json();
-        if (!upstream.ok) {
-          return json({ error: data?.error?.message || `Gemini HTTP ${upstream.status}` }, upstream.status);
+        const messages = buildMessages(body);
+        if (!messages.some((m) => m.role === 'user')) {
+          return json({ error: 'At least one user message is required' }, 400);
         }
 
-        const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('\n') || '';
-        return json({ text, model }, 200);
+        const aiResponse = await env.AI.run(MODEL_ID, {
+          messages,
+          temperature: 0.85,
+          max_tokens: 700,
+          chat_template_kwargs: { enable_thinking: false },
+        });
+
+        const text = String(
+          aiResponse?.choices?.[0]?.message?.content ??
+          aiResponse?.response ??
+          ''
+        ).trim();
+
+        if (!text) {
+          return json({ error: 'Empty response from Gemma 4' }, 502);
+        }
+
+        return json({ text, model: MODEL_ID }, 200);
       } catch (err) {
-        return json({ error: err.message || 'Proxy error' }, 500);
+        console.error(JSON.stringify({ event: 'workers_ai_error', message: err?.message || String(err) }));
+        return json({ error: err?.message || 'Proxy error' }, 500);
       }
     }
 
@@ -75,7 +116,7 @@ export default {
       }
     }
 
-    return json({ status: 'ok', service: 'socket-0x4409-proxy' }, 200);
+    return json({ status: 'ok', service: 'socket-0x4409-proxy', model: MODEL_ID }, 200);
   },
 };
 

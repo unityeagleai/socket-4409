@@ -155,9 +155,9 @@
           <div class="cfg-group">
             <label class="cfg-label" for="cfg-mode">REMOTE ENGINE</label>
             <select id="cfg-mode" class="cfg-input">
+              <option value="proxy">SERVERLESS PROXY (WORKERS AI · GEMMA 4)</option>
               <option value="offline">BUILT-IN OFFLINE ASI CORE</option>
               <option value="gemini">LIVE GEMINI API (DIRECT KEY)</option>
-              <option value="proxy">SERVERLESS PROXY (CLOUDFLARE WORKER)</option>
             </select>
           </div>
 
@@ -178,7 +178,7 @@
           <div id="cfg-proxy-fields" class="cfg-sub hidden">
             <div class="cfg-group">
               <label class="cfg-label" for="cfg-proxy-url">PROXY ENDPOINT URL</label>
-              <input id="cfg-proxy-url" type="url" class="cfg-input" placeholder="https://socket4409.unityeagleai.com/api/chat" />
+              <input id="cfg-proxy-url" type="url" class="cfg-input" placeholder="https://socket-4409-proxy.71unityeagle.workers.dev/api/chat" />
             </div>
           </div>
 

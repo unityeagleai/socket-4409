@@ -1,10 +1,15 @@
 name = "socket-4409-proxy"
 main = "cloudflare-worker.js"
-compatibility_date = "2026-01-01"
+compatibility_date = "2026-12-27"
 
-# Set your Gemini API key via:
-#   wrangler secret put GEMINI_API_KEY
-#
+ai = { binding = "AI" }
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
 # Optional KV namespace for cloud state sync:
 # [[kv_namespaces]]
 # binding = "SOCKET_STATE"

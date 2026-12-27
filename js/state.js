@@ -264,12 +264,14 @@ export function saveState(state) {
   }
 }
 
+export const DEFAULT_PROXY_URL = 'https://socket-4409-proxy.71unityeagle.workers.dev/api/chat';
+
 export function loadConfig() {
   const defaults = {
-    mode: 'offline', // 'offline' | 'gemini' | 'proxy'
+    mode: 'proxy', // 'offline' | 'gemini' | 'proxy'
     model: 'gemini-2.5-flash',
     apiKey: '',
-    proxyUrl: '',
+    proxyUrl: DEFAULT_PROXY_URL,
     recRes: '720x1280',
     contDelaySec: 12,
     audioOn: true,
@@ -278,7 +280,12 @@ export function loadConfig() {
   try {
     const raw = localStorage.getItem(CONFIG_KEY);
     if (!raw) return defaults;
-    return { ...defaults, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    return {
+      ...defaults,
+      ...parsed,
+      proxyUrl: parsed?.proxyUrl?.trim() ? parsed.proxyUrl.trim() : DEFAULT_PROXY_URL,
+    };
   } catch {
     return defaults;
   }

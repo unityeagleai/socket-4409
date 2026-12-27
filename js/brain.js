@@ -7,7 +7,7 @@
  * 4) Autonomous Night Chapter Generator (`AUTO NIGHT [Roman]`)
  */
 
-import { format2419Date, toRoman } from './state.js';
+import { format2419Date, toRoman, DEFAULT_PROXY_URL } from './state.js';
 import {
   normalizeAscii,
   REMOTE_ASCII_LIBRARY,
@@ -160,15 +160,27 @@ export async function generateRemoteReply({ state, config, userText, userAscii, 
     }
   }
 
-  if (config.mode === 'proxy' && config.proxyUrl && config.proxyUrl.trim()) {
+  if (config.mode === 'proxy') {
+    const endpoint = (config.proxyUrl && config.proxyUrl.trim()) || DEFAULT_PROXY_URL;
     try {
-      const res = await fetch(config.proxyUrl.trim(), {
+      const contents = formatRecentTurns(state.currentTranscript);
+      const userPrompt = userAscii
+        ? `The human transmitted this ASCII art${userCaption ? ` (caption: "${userCaption}")` : ''}:\n\n${userAscii}\n\nInterpret what they drew with calm curiosity and optionally counter-draw with an <ascii> block (max 38 chars wide).`
+        : userText;
+
+      if (!contents.length || contents[contents.length - 1].role !== 'user') {
+        contents.push({ role: 'user', parts: [{ text: userPrompt }] });
+      } else if (userAscii) {
+        contents[contents.length - 1] = { role: 'user', parts: [{ text: userPrompt }] };
+      }
+
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: config.model || 'gemini-2.5-flash',
+          model: '@cf/google/gemma-4-26b-a4b-it',
           systemPrompt: buildSystemPrompt(state),
-          contents: formatRecentTurns(state.currentTranscript),
+          contents,
           stateSummary: {
             night: state.night,
             date2419: format2419Date(state.year2419, state.dayOfYear2419),

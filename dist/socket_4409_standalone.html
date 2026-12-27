@@ -1239,9 +1239,9 @@ body.mode-full .ascii-pre {
           <div class="cfg-group">
             <label class="cfg-label" for="cfg-mode">REMOTE ENGINE</label>
             <select id="cfg-mode" class="cfg-input">
+              <option value="proxy">SERVERLESS PROXY (WORKERS AI · GEMMA 4)</option>
               <option value="offline">BUILT-IN OFFLINE ASI CORE</option>
               <option value="gemini">LIVE GEMINI API (DIRECT KEY)</option>
-              <option value="proxy">SERVERLESS PROXY (CLOUDFLARE WORKER)</option>
             </select>
           </div>
 
@@ -1262,7 +1262,7 @@ body.mode-full .ascii-pre {
           <div id="cfg-proxy-fields" class="cfg-sub hidden">
             <div class="cfg-group">
               <label class="cfg-label" for="cfg-proxy-url">PROXY ENDPOINT URL</label>
-              <input id="cfg-proxy-url" type="url" class="cfg-input" placeholder="https://socket4409.unityeagleai.com/api/chat" />
+              <input id="cfg-proxy-url" type="url" class="cfg-input" placeholder="https://socket-4409-proxy.71unityeagle.workers.dev/api/chat" />
             </div>
           </div>
 
@@ -1823,12 +1823,14 @@ function saveState(state) {
   }
 }
 
+const DEFAULT_PROXY_URL = 'https://socket-4409-proxy.71unityeagle.workers.dev/api/chat';
+
 function loadConfig() {
   const defaults = {
-    mode: 'offline', // 'offline' | 'gemini' | 'proxy'
+    mode: 'proxy', // 'offline' | 'gemini' | 'proxy'
     model: 'gemini-2.5-flash',
     apiKey: '',
-    proxyUrl: '',
+    proxyUrl: DEFAULT_PROXY_URL,
     recRes: '720x1280',
     contDelaySec: 12,
     audioOn: true,
@@ -1837,7 +1839,12 @@ function loadConfig() {
   try {
     const raw = localStorage.getItem(CONFIG_KEY);
     if (!raw) return defaults;
-    return { ...defaults, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    return {
+      ...defaults,
+      ...parsed,
+      proxyUrl: parsed?.proxyUrl?.trim() ? parsed.proxyUrl.trim() : DEFAULT_PROXY_URL,
+    };
   } catch {
     return defaults;
   }
@@ -2542,15 +2549,27 @@ async function generateRemoteReply({ state, config, userText, userAscii, userCap
     }
   }
 
-  if (config.mode === 'proxy' && config.proxyUrl && config.proxyUrl.trim()) {
+  if (config.mode === 'proxy') {
+    const endpoint = (config.proxyUrl && config.proxyUrl.trim()) || DEFAULT_PROXY_URL;
     try {
-      const res = await fetch(config.proxyUrl.trim(), {
+      const contents = formatRecentTurns(state.currentTranscript);
+      const userPrompt = userAscii
+        ? `The human transmitted this ASCII art${userCaption ? ` (caption: "${userCaption}")` : ''}:\n\n${userAscii}\n\nInterpret what they drew with calm curiosity and optionally counter-draw with an <ascii> block (max 38 chars wide).`
+        : userText;
+
+      if (!contents.length || contents[contents.length - 1].role !== 'user') {
+        contents.push({ role: 'user', parts: [{ text: userPrompt }] });
+      } else if (userAscii) {
+        contents[contents.length - 1] = { role: 'user', parts: [{ text: userPrompt }] };
+      }
+
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: config.model || 'gemini-2.5-flash',
+          model: '@cf/google/gemma-4-26b-a4b-it',
           systemPrompt: buildSystemPrompt(state),
-          contents: formatRecentTurns(state.currentTranscript),
+          contents,
           stateSummary: {
             night: state.night,
             date2419: format2419Date(state.year2419, state.dayOfYear2419),
