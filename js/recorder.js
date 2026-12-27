@@ -211,6 +211,9 @@ export class TerminalVideoRecorder {
 
   /**
    * Renders one complete 9:16 terminal frame to the offscreen canvas.
+   * Uses horizontal and vertical safe-area insets so that when social players
+   * (e.g., X full-screen on 19.5:9 / 20:9 phones) aspect-fill a 9:16 video and
+   * overlay the OS status bar, no header, footer, text, or ASCII art clips off-screen.
    */
   renderFrame() {
     const ctx = this.ctx;
@@ -220,12 +223,19 @@ export class TerminalVideoRecorder {
     const snap = this.getRenderSnapshot();
     const now = performance.now();
 
-    const headerH = Math.round(78 * S);
-    const footerH = Math.round(64 * S);
-    const padX = Math.round(28 * S);
+    // Exact 9:16 frame with mobile full-screen safe-area margins:
+    // - padX (88*S = 12.2% per side) clears horizontal center-crop on 19.5:9/20:9/21:9
+    //   displays plus edge UI handles in X's full-screen vertical video player.
+    // - safeTop (80*S = 6.25%) places the header cleanly below the phone status bar / Dynamic Island.
+    // - safeBottom (48*S = 3.75%) keeps the footer above rounded corners / home indicator.
+    const safeTop = Math.round(80 * S);
+    const safeBottom = Math.round(48 * S);
+    const headerH = Math.round(64 * S);
+    const footerH = Math.round(56 * S);
+    const padX = Math.round(88 * S);
     const contentW = W - padX * 2;
-    const viewTop = headerH;
-    const viewBottom = H - footerH;
+    const viewTop = safeTop + headerH;
+    const viewBottom = H - safeBottom - footerH;
     const viewH = viewBottom - viewTop;
 
     // 1. Background
@@ -233,21 +243,23 @@ export class TerminalVideoRecorder {
     ctx.fillRect(0, 0, W, H);
 
     // 2. Build visual layout lines for all visible messages
-    const bodyFontSize = Math.round(21 * S);
-    const bodyLineH = Math.round(31 * S);
-    const sysFontSize = Math.round(18 * S);
-    const sysLineH = Math.round(26 * S);
-    const metaFontSize = Math.round(17 * S);
-    const metaLineH = Math.round(24 * S);
-    const blockGap = Math.round(20 * S);
+    const bodyFontSize = Math.round(18 * S);
+    const bodyLineH = Math.round(27 * S);
+    const sysFontSize = Math.round(15.5 * S);
+    const sysLineH = Math.round(23 * S);
+    const metaFontSize = Math.round(15 * S);
+    const metaLineH = Math.round(22 * S);
+    const captionFontSize = Math.round(14.5 * S);
+    const captionLineH = Math.round(20 * S);
+    const blockGap = Math.round(18 * S);
 
     // Compute exact ASCII font size so 42 columns ALWAYS fit within contentW - 24*S
-    let asciiFontSize = Math.round(15.5 * S);
+    let asciiFontSize = Math.round(14 * S);
     ctx.font = `400 ${asciiFontSize}px ${FONT_STACK}`;
     const charW = ctx.measureText('M').width || asciiFontSize * 0.6;
-    const maxAsciiBoxW = contentW - Math.round(26 * S);
+    const maxAsciiBoxW = contentW - Math.round(24 * S);
     if (charW * 42 > maxAsciiBoxW) {
-      asciiFontSize = Math.max(10, Math.floor(asciiFontSize * (maxAsciiBoxW / (charW * 42))));
+      asciiFontSize = Math.max(9, Math.floor(asciiFontSize * (maxAsciiBoxW / (charW * 42))));
     }
     const asciiLineH = Math.round(asciiFontSize * 1.18);
 
@@ -269,7 +281,7 @@ export class TerminalVideoRecorder {
           });
           cursorY += sysLineH;
         }
-        cursorY += Math.round(12 * S);
+        cursorY += Math.round(10 * S);
         continue;
       }
 
@@ -291,7 +303,7 @@ export class TerminalVideoRecorder {
 
       if (isAscii) {
         const rows = (block.visibleAscii ?? block.ascii ?? '').split('\n');
-        const boxPadY = Math.round(12 * S);
+        const boxPadY = Math.round(10 * S);
         const boxH = Math.max(1, rows.length) * asciiLineH + boxPadY * 2;
         drawOps.push({
           type: 'ascii_box',
@@ -307,7 +319,7 @@ export class TerminalVideoRecorder {
         cursorY += boxH + Math.round(8 * S);
 
         if (block.caption && !block.isAnimating) {
-          ctx.font = `400 ${Math.round(16 * S)}px ${FONT_STACK}`;
+          ctx.font = `400 ${captionFontSize}px ${FONT_STACK}`;
           const capLines = this._wrapText(ctx, `// ${block.caption}`, contentW);
           for (const cl of capLines) {
             drawOps.push({
@@ -315,10 +327,10 @@ export class TerminalVideoRecorder {
               isUser,
               text: cl,
               y: cursorY,
-              fontSize: Math.round(16 * S),
-              lineH: Math.round(22 * S),
+              fontSize: captionFontSize,
+              lineH: captionLineH,
             });
-            cursorY += Math.round(22 * S);
+            cursorY += captionLineH;
           }
         }
         cursorY += blockGap;
@@ -327,11 +339,12 @@ export class TerminalVideoRecorder {
         const textToRender = block.visibleText ?? block.text ?? '';
         const paragraphs = textToRender.split('\n');
         const allLines = [];
+        const bodyWrapW = contentW - Math.round(14 * S);
         for (const p of paragraphs) {
           if (p === '') {
             allLines.push('');
           } else {
-            allLines.push(...this._wrapText(ctx, p, contentW));
+            allLines.push(...this._wrapText(ctx, p, bodyWrapW));
           }
         }
         if (allLines.length === 0) allLines.push('');
@@ -353,8 +366,8 @@ export class TerminalVideoRecorder {
       }
     }
 
-    const totalContentH = cursorY + Math.round(24 * S);
-    const topPadding = Math.round(64 * S);
+    const totalContentH = cursorY + Math.round(20 * S);
+    const topPadding = Math.round(48 * S);
     const scrollOffset = Math.max(0, totalContentH + topPadding - viewH);
 
     // 3. Draw Messages (clipped to viewport, with optional horizontal RGB glitch displacement)
@@ -403,8 +416,11 @@ export class TerminalVideoRecorder {
 
           if (op.showCursor && !overrideColor && Math.floor(now / 450) % 2 === 0) {
             const lineW = ctx.measureText(op.text).width;
+            const curW = Math.round(10 * S);
+            const curH = Math.round(19 * S);
+            const curX = Math.min(padX + lineW + Math.round(4 * S), padX + contentW - curW);
             ctx.fillStyle = op.isUser ? COLORS.youTag : COLORS.remoteTag;
-            ctx.fillRect(padX + lineW + Math.round(4 * S), y + Math.round(2 * S), Math.round(12 * S), Math.round(22 * S));
+            ctx.fillRect(curX, y + Math.round(2 * S), curW, curH);
           }
         } else if (op.type === 'ascii_box') {
           if (!overrideColor) {
@@ -416,7 +432,7 @@ export class TerminalVideoRecorder {
 
           ctx.font = `400 ${op.fontSize}px ${FONT_STACK}`;
           ctx.textBaseline = 'top';
-          const textX = padX + Math.round(14 * S) + offsetX;
+          const textX = padX + Math.round(12 * S) + offsetX;
 
           op.rows.forEach((rowStr, rIdx) => {
             const ry = y + op.boxPadY + rIdx * op.lineH;
@@ -453,7 +469,7 @@ export class TerminalVideoRecorder {
     }
 
     // 4. 54px (scaled) Top Fade Dissolve
-    const fadeH = Math.round(92 * S);
+    const fadeH = Math.round(76 * S);
     const fadeGrad = ctx.createLinearGradient(0, viewTop, 0, viewTop + fadeH);
     fadeGrad.addColorStop(0, '#090B0E');
     fadeGrad.addColorStop(0.42, 'rgba(9, 11, 14, 0.84)');
@@ -463,16 +479,16 @@ export class TerminalVideoRecorder {
 
     ctx.restore();
 
-    // 5. Header Bar
+    // 5. Header Bar (inset below safeTop so OS status bar / notch never overlaps)
     ctx.fillStyle = COLORS.bg;
-    ctx.fillRect(0, 0, W, headerH);
+    ctx.fillRect(0, 0, W, viewTop);
     ctx.fillStyle = COLORS.border;
-    ctx.fillRect(0, headerH - Math.round(1.5 * S), W, Math.round(1.5 * S));
+    ctx.fillRect(0, viewTop - Math.round(1.5 * S), W, Math.round(1.5 * S));
 
-    const hdrFont = Math.round(19 * S);
+    const hdrFont = Math.round(15.5 * S);
     ctx.font = `700 ${hdrFont}px ${FONT_STACK}`;
     ctx.textBaseline = 'middle';
-    const hdrY = headerH / 2;
+    const hdrY = safeTop + headerH / 2;
 
     // Pulsing dot
     ctx.fillStyle = this.isRecording ? COLORS.recRed : COLORS.chromeAccent;
@@ -480,21 +496,21 @@ export class TerminalVideoRecorder {
 
     ctx.fillStyle = COLORS.chromeAccent;
     const roman = toRoman(snap.night);
-    ctx.fillText(`TTY0 // SOCKET 0x4409 [${roman}]`, padX + Math.round(22 * S), hdrY);
+    ctx.fillText(`TTY0 // SOCKET 0x4409 [${roman}]`, padX + Math.round(18 * S), hdrY);
 
     const rightText = this.isRecording ? `REC ${this.getElapsedLabel()}` : 'OPEN // +393Y';
-    ctx.font = `600 ${Math.round(18 * S)}px ${FONT_STACK}`;
+    ctx.font = `600 ${Math.round(15 * S)}px ${FONT_STACK}`;
     ctx.fillStyle = this.isRecording ? COLORS.recRed : COLORS.chromeMuted;
     const rightW = ctx.measureText(rightText).width;
     ctx.fillText(rightText, W - padX - rightW, hdrY);
 
-    // 6. Footer Bar
+    // 6. Footer Bar (inset above safeBottom so bottom chrome / home bar clears it)
     ctx.fillStyle = COLORS.bg;
-    ctx.fillRect(0, viewBottom, W, footerH);
+    ctx.fillRect(0, viewBottom, W, H - viewBottom);
     ctx.fillStyle = COLORS.border;
     ctx.fillRect(0, viewBottom, W, Math.round(1.5 * S));
 
-    const ftrFont = Math.round(16.5 * S);
+    const ftrFont = Math.round(14.5 * S);
     ctx.font = `400 ${ftrFont}px ${FONT_STACK}`;
     ctx.fillStyle = COLORS.chromeMuted;
     ctx.textBaseline = 'middle';
