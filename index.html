@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#040507" />
+  <meta name="description" content="SOCKET 0x4409 — Persistent 2026-to-2419 Super-AI vertical terminal simulation with bidirectional ASCII art, synthesized Web Audio, and 9:16 video export." />
+  <title>TTY0 // SOCKET 0x4409 — 2419 Super-AI Terminal</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23090B0E' stroke='%23222A32' stroke-width='2'/%3E%3Ccircle cx='10' cy='16' r='3.5' fill='%2372B2A0'/%3E%3Crect x='17' y='12' width='8' height='8' fill='%23D6A676'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="mode-916">
+  <main id="stage" class="stage" aria-label="Socket 0x4409 Terminal Simulation">
+    <section id="terminal-shell" class="terminal-shell" role="application" aria-label="TTY0 Socket 0x4409">
+      <!-- CRT & Atmospheric Overlays -->
+      <div class="crt-scanlines" aria-hidden="true"></div>
+      <div class="crt-vignette" aria-hidden="true"></div>
+
+      <!-- Header -->
+      <header id="term-header" class="term-header">
+        <h1 class="header-left">
+          <span id="status-dot" class="status-dot" aria-hidden="true">●</span>
+          <span id="header-title">TTY0 // SOCKET 0x4409 [<span id="roman-night">XI</span>]</span>
+        </h1>
+        <div id="header-right" class="header-right" aria-live="polite">
+          <span id="header-status">OPEN // +393Y</span>
+        </div>
+      </header>
+
+      <!-- Main Scrolling Log Viewport -->
+      <div id="viewport-wrap" class="viewport-wrap">
+        <div class="top-fade" aria-hidden="true"></div>
+        <div id="terminal-log" class="terminal-log" role="log" aria-live="polite" aria-relevant="additions text"></div>
+      </div>
+
+      <!-- Continuous Simulation Countdown Banner (only visible while waiting between nights) -->
+      <div id="cont-banner" class="cont-banner hidden" aria-live="polite">
+        <span id="cont-banner-text">CONTINUOUS LINK // NEXT NIGHT IN 12s</span>
+        <button id="btn-cont-skip" type="button" class="mini-link">ADVANCE NOW</button>
+      </div>
+
+      <!-- Inline ASCII Art Composer Drawer -->
+      <section id="ascii-drawer" class="drawer ascii-drawer hidden" aria-label="ASCII Art Composer">
+        <div class="drawer-header">
+          <span class="drawer-title">ASCII STUDIO // MAX 40 COLS</span>
+          <div class="drawer-tabs">
+            <button id="tab-ascii-grid" type="button" class="tab-btn active">GRID 36×12</button>
+            <button id="tab-ascii-text" type="button" class="tab-btn">TEXT / PASTE</button>
+            <button id="btn-ascii-close" type="button" class="close-btn" aria-label="Close ASCII studio">✕</button>
+          </div>
+        </div>
+
+        <!-- Quick Stamps -->
+        <div id="ascii-stamps" class="stamp-row" role="group" aria-label="Quick ASCII stamps"></div>
+
+        <!-- Grid Mode -->
+        <div id="ascii-grid-panel" class="ascii-panel">
+          <div class="brush-bar" role="group" aria-label="Drawing brushes">
+            <span class="brush-label">BRUSH:</span>
+            <div id="brush-palette" class="brush-palette"></div>
+            <button id="btn-ascii-clear" type="button" class="tool-btn">CLEAR</button>
+          </div>
+          <div id="ascii-grid" class="ascii-grid" aria-label="36 by 12 monospace drawing grid"></div>
+        </div>
+
+        <!-- Text / Paste Mode -->
+        <div id="ascii-text-panel" class="ascii-panel hidden">
+          <textarea
+            id="ascii-textarea"
+            class="ascii-textarea"
+            rows="10"
+            spellcheck="false"
+            autocomplete="off"
+            placeholder="Paste or type monospace ASCII art (max 40 cols, up to 16 rows)..."
+          ></textarea>
+          <div class="paste-meta">
+            <span id="ascii-metrics" class="ascii-metrics">0×0 // OK</span>
+            <button id="btn-ascii-trim" type="button" class="tool-btn hidden">TRIM TO 40</button>
+          </div>
+        </div>
+
+        <div class="ascii-send-row">
+          <input
+            id="ascii-caption"
+            type="text"
+            class="ascii-caption-input"
+            maxlength="48"
+            placeholder="optional caption (e.g. kitchen table, 02:14)"
+            autocomplete="off"
+          />
+          <button id="btn-send-ascii" type="button" class="send-art-btn">SEND ART</button>
+        </div>
+      </section>
+
+      <!-- Live Terminal Prompt -->
+      <form id="input-form" class="input-bar" autocomplete="off">
+        <label for="user-input" class="prompt-tag">you&gt;</label>
+        <input
+          id="user-input"
+          type="text"
+          class="prompt-input"
+          placeholder="transmit on 0x4409..."
+          maxlength="320"
+          spellcheck="false"
+          autocomplete="off"
+          aria-label="Message to 2419 remote"
+        />
+        <button id="btn-send" type="submit" class="send-btn" title="Send message">TX</button>
+      </form>
+
+      <!-- Footer: Compact Two-Row Control Strip + Status Line -->
+      <footer class="term-footer">
+        <div class="ctrl-row">
+          <button id="btn-auto-night" type="button" class="ctrl-btn accent">AUTO NIGHT [<span id="auto-roman">XI</span>]</button>
+          <button id="btn-next-night" type="button" class="ctrl-btn">+1 NIGHT</button>
+          <button id="btn-ascii" type="button" class="ctrl-btn">ASCII</button>
+          <button id="btn-rec" type="button" class="ctrl-btn rec-btn">● REC 9:16</button>
+          <button id="btn-replay-rec" type="button" class="ctrl-btn">↺ REPLAY REC</button>
+          <button id="btn-save-video" type="button" class="ctrl-btn save-btn hidden">↓ SAVE VIDEO</button>
+        </div>
+        <div class="ctrl-row ctrl-row-secondary">
+          <button id="btn-audio" type="button" class="ctrl-btn">AUDIO: ON</button>
+          <button id="btn-cont" type="button" class="ctrl-btn">CONT: OFF</button>
+          <button id="btn-aspect" type="button" class="ctrl-btn">9:16</button>
+          <button id="btn-log" type="button" class="ctrl-btn">LOG</button>
+          <button id="btn-cfg" type="button" class="ctrl-btn">CFG</button>
+        </div>
+        <div class="status-strip">
+          <span id="status-left">RAW TEXT</span>
+          <span id="status-mid" class="status-mid">ATTEN 14% // L2</span>
+          <span id="status-right">UTF-8 // NIGHT 11</span>
+        </div>
+      </footer>
+
+      <!-- Continuity Log Overlay (Nights I-X + Archived Nights) -->
+      <aside id="log-modal" class="overlay-modal hidden" role="dialog" aria-modal="true" aria-label="Continuity Log">
+        <div class="modal-header">
+          <span>CONTINUITY LOG // SOCKET 0x4409</span>
+          <button id="btn-log-close" type="button" class="close-btn" aria-label="Close continuity log">✕</button>
+        </div>
+        <div id="log-world-summary" class="log-world-summary"></div>
+        <div id="log-list" class="modal-body log-list"></div>
+      </aside>
+
+      <!-- Config Overlay -->
+      <aside id="cfg-modal" class="overlay-modal hidden" role="dialog" aria-modal="true" aria-label="Simulation Configuration">
+        <div class="modal-header">
+          <span>SYS CFG // 0x4409 PARAMETERS</span>
+          <button id="btn-cfg-close" type="button" class="close-btn" aria-label="Close configuration">✕</button>
+        </div>
+        <div class="modal-body cfg-body">
+          <div class="cfg-group">
+            <label class="cfg-label" for="cfg-mode">REMOTE ENGINE</label>
+            <select id="cfg-mode" class="cfg-input">
+              <option value="offline">BUILT-IN OFFLINE ASI CORE</option>
+              <option value="gemini">LIVE GEMINI API (DIRECT KEY)</option>
+              <option value="proxy">SERVERLESS PROXY (CLOUDFLARE WORKER)</option>
+            </select>
+          </div>
+
+          <div id="cfg-gemini-fields" class="cfg-sub hidden">
+            <div class="cfg-group">
+              <label class="cfg-label" for="cfg-model">GEMINI MODEL</label>
+              <select id="cfg-model" class="cfg-input">
+                <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+                <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+              </select>
+            </div>
+            <div class="cfg-group">
+              <label class="cfg-label" for="cfg-api-key">GEMINI API KEY (STORED LOCALLY ONLY)</label>
+              <input id="cfg-api-key" type="password" class="cfg-input" placeholder="AIza..." autocomplete="off" />
+            </div>
+          </div>
+
+          <div id="cfg-proxy-fields" class="cfg-sub hidden">
+            <div class="cfg-group">
+              <label class="cfg-label" for="cfg-proxy-url">PROXY ENDPOINT URL</label>
+              <input id="cfg-proxy-url" type="url" class="cfg-input" placeholder="https://socket4409.unityeagleai.com/api/chat" />
+            </div>
+          </div>
+
+          <div class="cfg-row-2">
+            <div class="cfg-group">
+              <label class="cfg-label" for="cfg-rec-res">VIDEO EXPORT RES</label>
+              <select id="cfg-rec-res" class="cfg-input">
+                <option value="720x1280">720×1280 (30fps)</option>
+                <option value="1080x1920">1080×1920 (30fps)</option>
+              </select>
+            </div>
+            <div class="cfg-group">
+              <label class="cfg-label" for="cfg-cont-delay">CONT COOLDOWN (SEC)</label>
+              <input id="cfg-cont-delay" type="number" class="cfg-input" min="4" max="120" value="12" />
+            </div>
+          </div>
+
+          <div class="cfg-group">
+            <label class="cfg-label" for="cfg-depth">ASI BANDWIDTH DEPTH (1: ATTENDANT → 5: DEEP TELEMETRY)</label>
+            <input id="cfg-depth" type="range" class="cfg-range" min="1" max="5" step="1" value="2" />
+            <div class="cfg-range-readout"><span id="cfg-depth-val">LEVEL 2 // BLEED-THROUGH</span></div>
+          </div>
+
+          <div class="cfg-group">
+            <span class="cfg-label">WORLD STATE &amp; DIAGNOSTICS</span>
+            <div class="cfg-actions">
+              <button id="btn-sim-drift" type="button" class="ctrl-btn">SIMULATE IDLE DRIFT (+6H)</button>
+              <button id="btn-trigger-glitch" type="button" class="ctrl-btn">TEST GLITCH</button>
+              <button id="btn-export-state" type="button" class="ctrl-btn">EXPORT JSON</button>
+              <button id="btn-reset-state" type="button" class="ctrl-btn danger-btn">RESET TO NIGHT XI</button>
+            </div>
+          </div>
+
+          <div id="cfg-memory-box" class="cfg-memory-box"></div>
+        </div>
+      </aside>
+    </section>
+
+    <!-- Hidden Offscreen 9:16 Video Recording Canvas -->
+    <canvas id="rec-canvas" class="rec-canvas" width="720" height="1280" aria-hidden="true"></canvas>
+  </main>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
