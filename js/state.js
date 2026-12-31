@@ -5,6 +5,52 @@
 
 export const STORAGE_KEY = 'socket_4409_state_v1';
 export const CONFIG_KEY = 'socket_4409_cfg_v1';
+export const AUTO_SCRIPT_CACHE_KEY = 'socket_4409_daily_auto_v1';
+
+export function getLocalDateKey(date = new Date()) {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function loadDailyAutoScript(cacheKey) {
+  try {
+    const raw = localStorage.getItem(AUTO_SCRIPT_CACHE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw);
+    const entry = map?.[cacheKey];
+    if (!entry || !Array.isArray(entry.steps) || entry.steps.length < 3) return null;
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
+export function saveDailyAutoScript(cacheKey, entry) {
+  try {
+    const raw = localStorage.getItem(AUTO_SCRIPT_CACHE_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    map[cacheKey] = { ...entry, savedAt: Date.now() };
+    // Prune to the 14 most recent daily scripts
+    const keys = Object.keys(map).sort((a, b) => (map[b]?.savedAt || 0) - (map[a]?.savedAt || 0));
+    const pruned = {};
+    for (const k of keys.slice(0, 14)) {
+      pruned[k] = map[k];
+    }
+    localStorage.setItem(AUTO_SCRIPT_CACHE_KEY, JSON.stringify(pruned));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearDailyAutoScripts() {
+  try {
+    localStorage.removeItem(AUTO_SCRIPT_CACHE_KEY);
+  } catch {
+    // Ignore
+  }
+}
 
 export function toRoman(num) {
   const n = Math.max(1, Math.floor(num));
@@ -178,6 +224,8 @@ export function createInitialState() {
     year2419: 2419,
     dayOfYear2419: 142,
     lastActiveEpochMs: now,
+    lastAutoNightDate: null,
+    recentAutoMotifs: [],
     attenuationPct: 14,
     asiBandwidthDepth: 2,
     worldThreads: {
@@ -248,6 +296,12 @@ export function loadState() {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed.night !== 'number' || !Array.isArray(parsed.archive)) {
       return createInitialState();
+    }
+    if (typeof parsed.lastAutoNightDate === 'undefined') {
+      parsed.lastAutoNightDate = null;
+    }
+    if (!Array.isArray(parsed.recentAutoMotifs)) {
+      parsed.recentAutoMotifs = [];
     }
     return parsed;
   } catch {

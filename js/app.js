@@ -9,6 +9,7 @@ import {
   toRoman,
   formatTime24,
   format2419Date,
+  getLocalDateKey,
   uid,
   DEPTH_LABELS,
   createInitialState,
@@ -19,6 +20,7 @@ import {
   computeIdleDrift,
   archiveAndAdvanceNight,
   rememberFact,
+  clearDailyAutoScripts,
 } from './state.js';
 import {
   GRID_COLS,
@@ -28,7 +30,7 @@ import {
   normalizeAscii,
   measureAscii,
 } from './ascii.js';
-import { generateRemoteReply, getAutoNightScript } from './brain.js';
+import { generateRemoteReply, generateDailyAutoNightScript } from './brain.js';
 import { TerminalVideoRecorder } from './recorder.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -732,10 +734,50 @@ class Socket4409App {
     this.isAutoPlaying = true;
     this.cancelRequested = false;
     this._setBusyUi(true);
-    this.dom.btnAutoNight.textContent = '■ STOP AUTO';
+    this.dom.btnAutoNight.textContent = '■ SCRIPTING...';
     this.dom.btnAutoNight.classList.add('active');
 
-    const script = getAutoNightScript(this.state);
+    const todayKey = getLocalDateKey();
+
+    // If a new calendar day has begun since the previous Auto Night, automatically
+    // archive the last night and roll over so today gets a fresh Night & clean transcript.
+    if (this.state.lastAutoNightDate && this.state.lastAutoNightDate !== todayKey) {
+      archiveAndAdvanceNight(this.state);
+      this._syncHeaderAndStatus();
+      this._renderFullTranscript(this.state.currentTranscript);
+      this.triggerGlitch();
+    }
+
+    const generated = await generateDailyAutoNightScript({
+      state: this.state,
+      config: this.config,
+      dateKey: todayKey,
+    });
+
+    if (this.cancelRequested) {
+      this.isAutoPlaying = false;
+      this.cancelRequested = false;
+      this._setBusyUi(false);
+      this.dom.btnAutoNight.classList.remove('active');
+      this.dom.btnAutoNight.innerHTML = `AUTO NIGHT [<span id="auto-roman">${toRoman(this.state.night)}</span>]`;
+      this.dom.autoRoman = document.getElementById('auto-roman');
+      return;
+    }
+
+    this.dom.btnAutoNight.textContent = '■ STOP AUTO';
+
+    // Track daily playback and recent motifs so subsequent days never repeat themes
+    this.state.lastAutoNightDate = todayKey;
+    if (generated.motif) {
+      if (!Array.isArray(this.state.recentAutoMotifs)) this.state.recentAutoMotifs = [];
+      if (!this.state.recentAutoMotifs.includes(generated.motif)) {
+        this.state.recentAutoMotifs.push(generated.motif);
+        if (this.state.recentAutoMotifs.length > 7) this.state.recentAutoMotifs.shift();
+      }
+    }
+    saveState(this.state);
+
+    const script = generated.steps || [];
 
     for (const step of script) {
       if (this.cancelRequested) break;
@@ -1209,6 +1251,7 @@ class Socket4409App {
     this.dom.btnCont.classList.remove('active');
     this.dom.btnSaveVideo.classList.add('hidden');
 
+    clearDailyAutoScripts();
     this.state = createInitialState();
     saveState(this.state);
     this._syncHeaderAndStatus();

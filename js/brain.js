@@ -7,7 +7,14 @@
  * 4) Autonomous Night Chapter Generator (`AUTO NIGHT [Roman]`)
  */
 
-import { format2419Date, toRoman, DEFAULT_PROXY_URL } from './state.js';
+import {
+  format2419Date,
+  toRoman,
+  DEFAULT_PROXY_URL,
+  getLocalDateKey,
+  loadDailyAutoScript,
+  saveDailyAutoScript,
+} from './state.js';
 import {
   normalizeAscii,
   REMOTE_ASCII_LIBRARY,
@@ -532,11 +539,29 @@ const AUTO_CHAPTERS = [
   },
 ];
 
-export function getAutoNightScript(state) {
+function hashDailySeed(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function resolveAutoNightEndpoint(proxyUrl) {
+  const base = (proxyUrl && proxyUrl.trim()) || DEFAULT_PROXY_URL;
+  if (/\/api\/chat\/?$/i.test(base)) {
+    return base.replace(/\/api\/chat\/?$/i, '/api/auto-night');
+  }
+  return `${base.replace(/\/+$/, '')}/api/auto-night`;
+}
+
+export function getAutoNightScript(state, dateKey = getLocalDateKey()) {
   const roman = toRoman(state.night);
   const nextRoman = toRoman(state.night + 1);
   const d2419 = format2419Date(state.year2419, state.dayOfYear2419);
-  const template = AUTO_CHAPTERS[(state.night - 11 + AUTO_CHAPTERS.length * 10) % AUTO_CHAPTERS.length];
+  const seed = hashDailySeed(`${dateKey}::night-${state.night}`);
+  const template = AUTO_CHAPTERS[seed % AUTO_CHAPTERS.length];
 
   return template.steps.map((s) => {
     const out = { ...s };
@@ -552,4 +577,149 @@ export function getAutoNightScript(state) {
     }
     return out;
   });
+}
+
+function normalizeRemoteSteps(rawSteps) {
+  if (!Array.isArray(rawSteps)) return [];
+  const clean = [];
+  for (const s of rawSteps) {
+    const kind = String(s?.kind || '').trim();
+    if (kind === 'glitch') {
+      clean.push({ kind: 'glitch' });
+    } else if (kind === 'sys' || kind === 'sys_warn' || kind === 'user' || kind === 'ai') {
+      const text = String(s?.text || '').trim();
+      if (text) clean.push({ kind, text });
+    } else if (kind === 'user_ascii' || kind === 'ai_ascii') {
+      const ascii = normalizeAscii(s?.ascii || '', 38, 14);
+      if (ascii) {
+        clean.push({
+          kind,
+          caption: String(s?.caption || '').trim().slice(0, 56),
+          ascii,
+        });
+      }
+    }
+  }
+  return clean;
+}
+
+/**
+ * Generates or retrieves today's freshly scripted Auto Night chapter.
+ * - Cached per local calendar day + night (`YYYY-MM-DD::night-N`) so same-day
+ *   replays/recordings stay consistent while every new day gets a brand-new script.
+ * - Uses Cloudflare Workers AI Gemma 4 (`/api/auto-night`) by default (or direct
+ *   Gemini API when configured in `gemini` mode), with a date-seeded offline fallback.
+ */
+export async function generateDailyAutoNightScript({ state, config, dateKey = getLocalDateKey() }) {
+  const cacheKey = `${dateKey}::night-${state.night}`;
+  const cached = loadDailyAutoScript(cacheKey);
+  if (cached) {
+    return {
+      ...cached,
+      steps: normalizeRemoteSteps(cached.steps),
+      cached: true,
+    };
+  }
+
+  const roman = toRoman(state.night);
+  const d2419 = format2419Date(state.year2419, state.dayOfYear2419);
+
+  // 1. Direct Gemini API mode (when user explicitly configured their own Gemini key)
+  if (config?.mode === 'gemini' && config?.apiKey && config.apiKey.trim()) {
+    try {
+      const model = config.model || 'gemini-2.5-flash';
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(config.apiKey.trim())}`;
+      const prompt = [
+        `Write one original 'Auto Night' terminal transcript for SOCKET 0x4409 on ${dateKey} (Night ${roman}, peer date ${d2419}, depth L${state.asiBandwidthDepth}).`,
+        `2419 world state: ${state.worldThreads.riverState}; ${state.worldThreads.orbitalWeather}; ${state.worldThreads.activeAnomaly}.`,
+        state.recentAutoMotifs?.length ? `Avoid repeating these recent motifs: ${state.recentAutoMotifs.join('; ')}.` : '',
+        `Return ONLY valid JSON: {"subtitle":"2-4 WORD UPPERCASE TAG","closingTag":"3-5 WORD UPPERCASE STATUS","motif":"short motif phrase","steps":[{"kind":"user","text":"..."},{"kind":"ai","text":"..."},{"kind":"user_ascii","caption":"...","ascii":"..."},{"kind":"user","text":"..."},{"kind":"glitch"},{"kind":"ai","text":"..."},{"kind":"ai_ascii","caption":"...","ascii":"..."},{"kind":"ai","text":"..."}]}`,
+        `Keep user lines casual lowercase (1-2 sentences), ai lines crisp calm 2419 prose (2-3 sentences), and pure ASCII diagrams <= 34 chars wide, 6-9 lines tall.`,
+      ].filter(Boolean).join('\n');
+
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.9,
+            maxOutputTokens: 1400,
+            responseMimeType: 'application/json',
+          },
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const raw = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('\n') || '';
+      const parsed = JSON.parse(raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim());
+      const bodySteps = normalizeRemoteSteps(parsed?.steps);
+      if (bodySteps.length >= 4) {
+        const subtitle = String(parsed?.subtitle || 'DAILY TRANSMISSION').toUpperCase().slice(0, 32);
+        const closingTag = String(parsed?.closingTag || 'DESCRIPTOR 0x4409 REMAINS OPEN').toUpperCase().slice(0, 42);
+        const entry = {
+          dateKey,
+          night: state.night,
+          subtitle,
+          motif: String(parsed?.motif || subtitle).slice(0, 90),
+          source: 'gemini',
+          steps: [
+            { kind: 'sys', text: `AUTONOMOUS PLAYBACK // NIGHT ${roman} (${d2419}) · ${dateKey} — ${subtitle}` },
+            ...bodySteps,
+            { kind: 'sys', text: `NIGHT ${roman} COMPLETE // ${closingTag}` },
+          ],
+        };
+        saveDailyAutoScript(cacheKey, entry);
+        return { ...entry, cached: false };
+      }
+    } catch {
+      // Fall through to Cloudflare Workers AI / offline fallback
+    }
+  }
+
+  // 2. Cloudflare Workers AI Gemma 4 daily script endpoint
+  try {
+    const endpoint = resolveAutoNightEndpoint(config?.proxyUrl);
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        dateKey,
+        night: state.night,
+        roman,
+        date2419: d2419,
+        asiBandwidthDepth: state.asiBandwidthDepth,
+        attenuationPct: state.attenuationPct,
+        worldThreads: state.worldThreads,
+        recentArchive: (state.archive || []).slice(-3),
+        recentMotifs: (state.recentAutoMotifs || []).slice(-7),
+      }),
+    });
+    if (!res.ok) throw new Error(`AUTO-NIGHT HTTP ${res.status}`);
+    const data = await res.json();
+    const steps = normalizeRemoteSteps(data?.steps);
+    if (steps.length < 4) throw new Error('Incomplete Auto Night payload');
+
+    const entry = {
+      dateKey,
+      night: state.night,
+      subtitle: String(data?.subtitle || 'DAILY TRANSMISSION'),
+      motif: String(data?.motif || ''),
+      source: data?.source || 'workers-ai',
+      steps,
+    };
+    saveDailyAutoScript(cacheKey, entry);
+    return { ...entry, cached: false };
+  } catch {
+    // 3. Date-seeded offline fallback (not permanently cached so online synthesis retries later)
+    return {
+      dateKey,
+      night: state.night,
+      subtitle: 'LOCAL DAILY FALLBACK',
+      motif: '',
+      source: 'offline',
+      cached: false,
+      steps: getAutoNightScript(state, dateKey),
+    };
+  }
 }
